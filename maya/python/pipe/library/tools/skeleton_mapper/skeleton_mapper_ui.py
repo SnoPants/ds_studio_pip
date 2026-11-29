@@ -3,7 +3,7 @@ import maya.cmds as cmds
 from pipe.library.rigging.ds_skeleton import Skeleton
 from pipe.library.rigging.skeleton_data import SkeletonData
 from pipe.library.tools.skeleton_mapper.skeleton_region import RegionWidget
-from pipe.library.utilities.ds_maya_utils import create_preview_joint_link, create_preview_aimconstraint, node_uuid, node_path, world_rotation
+from pipe.library.utilities.ds_maya_utils import create_preview_joint_link, create_preview_aimconstraint, set_preview_aimconstraint_up_vector, node_uuid, node_path, world_rotation
 from pathlib import Path
 
 from pipe.library.ui import MayaUI
