@@ -500,6 +500,8 @@ class JointWidget(QtWidgets.QWidget):
         position = cmds.xform(self.preview_path(), query=True, worldSpace=True, translation=True)
         self.joint_data.set_position(position)
         self.update_display()
+        if self.joint_data.orient_to_child and self.joint_data.planarize:
+            self.main_window.schedule_planarize_refresh()
 
     def rename_preview(self):
         path = self.preview_path()

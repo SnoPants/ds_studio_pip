@@ -3,7 +3,8 @@ import maya.cmds as cmds
 from pipe.library.rigging.ds_skeleton import Skeleton
 from pipe.library.rigging.skeleton_data import SkeletonData
 from pipe.library.tools.skeleton_mapper.skeleton_region import RegionWidget
-from pipe.library.utilities.ds_maya_utils import create_preview_joint_link, create_preview_aimconstraint, set_preview_aimconstraint_up_vector, node_uuid, node_path, world_rotation
+from maya.api import OpenMaya as om
+from pipe.library.utilities.ds_maya_utils import create_preview_joint_link, create_preview_aimconstraint, create_preview_orientconstraint, set_preview_aimconstraint_up_vector, chain_normal, node_uuid, node_path, world_rotation
 from pathlib import Path
 
 from pipe.library.ui import MayaUI
@@ -53,6 +54,8 @@ class SkeletonMapperUI(MayaUI):
         # Sync trigger: any tree change (drag, add, remove) resyncs the hierarchy.
         # QTreeWidget internal moves may emit remove/insert rather than move.
         self._hierarchy_sync_pending = False
+        self._planarize_refresh_pending = False
+        self.tree_parents = {}
         for signal in (self.hierarchy_tree.model().rowsMoved,
                        self.hierarchy_tree.model().rowsInserted,
                        self.hierarchy_tree.model().rowsRemoved):
@@ -137,40 +140,55 @@ class SkeletonMapperUI(MayaUI):
 
     # Parent owns an aim constraint at its tree child when Orient Joint is on.
     def sync_preview_orients(self, tree_parents):
-        # TODO(planarize): Planarize design, to be written by hand.
-        #   - A run of consecutive Planarize-ticked joints in a region, following the
-        #     first child as the aim chain, shares one plane built from the ticked
-        #     joints only.
-        #   - Normal with sign alignment: for each consecutive triplet a, b, c,
-        #     n = (b - a) ^ (c - b). Flip n if its dot with the running total is
-        #     negative, then sum and normalize.
-        #   - Each ticked joint aims at its child with worldUpType "vector" and
-        #     worldUpVector = n. A ticked end joint with no child copies its
-        #     parent's orientation.
-        #   - Warn through RegionWidget.set_planarize_warning, falling back to scene up:
-        #       fewer than 3 in a run: "Planarize needs 3+ connected ticked joints."
-        #       |n| about 0: "Planarize joints are in a straight line. Add a slight bend."
-        #   - Add the planarize flag and the run to preview_orient_key so the
-        #     constraints rebuild.
         joint_widgets = self.joint_widgets_by_uid()
         tree_children = {}
         for child_uid, parent_uid  in tree_parents.items():
             tree_children.setdefault(parent_uid, []).append(child_uid)
+        normals = self.compute_planarize_normals(tree_parents, tree_children)
         for uid, joint_widget in joint_widgets.items():
             joint_data = joint_widget.joint_data
             children = tree_children.get(uid, [])
             child_uid = children[0] if children else None
+            parent_uid = tree_parents.get(uid)
             key = None
             if joint_data.orient_to_child and child_uid:
-                key = (child_uid, joint_data.primary_axis, joint_data.secondary_axis)
+                key = (child_uid, joint_data.primary_axis, joint_data.secondary_axis, uid in normals)
+            elif uid in normals:
+                key = ("copy_parent", parent_uid)          # planarized end joint
             if joint_widget.preview_orient_key == key:
+                constraint = node_path(joint_widget.preview_orient)
+                if constraint and child_uid and uid in normals:
+                    set_preview_aimconstraint_up_vector(constraint, normals[uid])   # joints moved: refresh n
                 continue
             joint_widget.delete_preview_orient()
-            child_widget = joint_widgets.get(child_uid)
-            if key is None or child_widget is None or not joint_widget.preview_path() or not child_widget.preview_path():
+            if key is None or not joint_widget.preview_path():
                 continue
-            joint_widget.preview_orient = node_uuid(create_preview_aimconstraint(joint_widget.preview_path(), child_widget.preview_path(), joint_data.primary_axis, joint_data.secondary_axis))
+            if child_uid:
+                child_widget = joint_widgets.get(child_uid)
+                if child_widget is None or not child_widget.preview_path():
+                    continue
+                constraint = create_preview_aimconstraint(joint_widget.preview_path(), child_widget.preview_path(), joint_data.primary_axis, joint_data.secondary_axis)
+                if uid in normals:
+                    set_preview_aimconstraint_up_vector(constraint, normals[uid])
+            else:
+                parent_widget = joint_widgets.get(parent_uid)
+                if parent_widget is None or not parent_widget.preview_path():
+                    continue
+                constraint = create_preview_orientconstraint(parent_widget.preview_path(), joint_widget.preview_path())
+            joint_widget.preview_orient = node_uuid(constraint)
             joint_widget.preview_orient_key = key
+
+    def schedule_planarize_refresh(self):
+        # Called from preview move callbacks; defer out of the callback, once per burst.
+        if not self._planarize_refresh_pending:
+            self._planarize_refresh_pending = True
+            QtCore.QTimer.singleShot(0, self.refresh_planarize)
+
+    def refresh_planarize(self):
+        self._planarize_refresh_pending = False
+        if self.closed or (hasattr(self, 'ui') and self.ui is None):
+            return
+        self.sync_preview_orients(self.tree_parents)
 
     def schedule_hierarchy_sync(self, *args):
         # Wait until a drop has completed before reading parent relationships.
@@ -195,6 +213,7 @@ class SkeletonMapperUI(MayaUI):
                 joints[uid].parent = parent_uid
                 tree_parents[uid] = parent_uid                                       # One entry per joint in the tree.
             pending.extend((item.child(index), uid) for index in range(item.childCount()))
+        self.tree_parents = tree_parents
         self.refresh_rig_guides()                                                    # 4. Rig guide UI.
         self.sync_preview_links(tree_parents)                                        # 5. Link curves.
         self.sync_preview_orients(tree_parents)                                      # 6. Aim constraints.
@@ -227,6 +246,46 @@ class SkeletonMapperUI(MayaUI):
                     current.child(index) for index in range(current.childCount())
                 )
 
+    def planarize_runs(self, region_widget, tree_parents, tree_children):
+        ticked = {jw.joint_data.uid for jw in region_widget.joint_widgets if jw.joint_data.orient_to_child and jw.joint_data.planarize}
+        
+        runs = []
+        for uid in ticked:
+            if tree_parents.get(uid) in ticked:
+                continue
+            run = [uid]
+            children = tree_children.get(uid, [])
+            while children and children[0] in ticked:
+                run.append(children[0])
+                children = tree_children.get(children[0], [])
+            runs.append(run)
+        return runs
+
+    def compute_planarize_normals(self, tree_parents, tree_children):
+        joint_widgets = self.joint_widgets_by_uid()
+        normals = {}
+        for i in range(self.region_layout.count()):
+            region_widget = self.region_layout.itemAt(i).widget()
+            if not isinstance(region_widget, RegionWidget):
+                continue
+            warnings = []
+            for run in self.planarize_runs(region_widget, tree_parents, tree_children):
+                if len(run) < 3:
+                    warnings.append("Planarize needs 3 or more connected ticked joints.")
+                    continue
+                paths = [joint_widgets[uid].preview_path() for uid in run]
+                if not all(paths):
+                    continue
+                positions = [om.MVector(cmds.xform(p, q=True, ws=True, t=True)) for p in paths]
+                n = chain_normal(positions)
+                if n is None:
+                    warnings.append("Planarize joints are in a straight line. Add a slight bend.")
+                    continue
+                for uid in run:
+                    normals[uid] = n
+            region_widget.set_planarize_warning("\n".join(warnings))
+        return normals
+    
     def is_mesh(self, name):
         """Return True if a node exists and has a mesh shape."""
         if not name or not cmds.objExists(name):

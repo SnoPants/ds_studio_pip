@@ -209,11 +209,11 @@ def add_to_preview_grp(obj, subgroup):
     return cmds.ls(cmds.parent(obj, group)[0], long = True)[0]
 
 def create_preview_aimconstraint(parent, target, primary_axis, secondary_axis):
-    # TODO(planarize): add an optional up_vector=None. When it's set, use
-    #   wut="vector", wu=up_vector, with "scene" as the fallback. Planarized
-    #   joints should get cmds.setAttr(con + ".worldUpVector", *n) from the
-    #   preview move callback instead of rebuilding the constraint.
     return cmds.aimConstraint(target, parent, aim= AIM_AXIS_VECTORS[primary_axis], upVector= AIM_AXIS_VECTORS[secondary_axis], wut="scene")[0]
+
+def create_preview_orientconstraint(source, target):
+    # Planarized end joint: copy its parent's world orientation.
+    return cmds.orientConstraint(source, target)[0]
 
 def set_preview_aimconstraint_up_vector(constraint, up_vector):
     #setAttr "Joint_1_PreviewJoint_aimConstraint1.worldUpType" 3
@@ -222,6 +222,27 @@ def set_preview_aimconstraint_up_vector(constraint, up_vector):
     #setAttr "Joint_1_PreviewJoint_aimConstraint1.worldUpVectorZ" 0;
     cmds.setAttr(f"{constraint}.worldUpType", 3)
     return cmds.setAttr(f"{constraint}.worldUpVector", *up_vector)
+
+def chain_normal(positions):
+    """Average plane normal of a joint chain. Unit MVector, or None if straight.
+
+    OpenMaya changes ^ on MVector to mean the cross product.
+    Example (shoulder (0,0,0), elbow (10,0,-2), wrist (20,0,0)):
+    u = B - A = (10, 0, -2)     upper arm
+    v = C - B = (10, 0,  2)     forearm
+    x = u.y*v.z - u.z*v.y = 0*2     - (-2)*0  =   0
+    y = u.z*v.x - u.x*v.z = (-2)*10 - 10*2    = -40
+    z = u.x*v.y - u.y*v.x = 10*0    - 0*10    =   0
+    Result (0, -40, 0) points straight down; .normal() gives (0, -1, 0).
+    """
+    total = om.MVector()
+    for a, b, c in zip(positions, positions[1:], positions[2:]):
+        n = (b - a) ^ (c - b)
+        if total.length() and n * total < 0:    # dot < 0 -> opposite way
+            n = -n
+        total += n 
+
+    return total.normal() if total.length() > 1e-6 else None
 
 def create_saved_curve(curve_name=None, name="null"):
 
