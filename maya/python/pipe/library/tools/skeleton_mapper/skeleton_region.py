@@ -2,7 +2,7 @@ import maya.cmds as cmds
 from maya.api import OpenMaya as om
 
 from pipe.library.utilities.ds_maya_utils import get_centroid, create_preview_joint, node_uuid, node_path
-from pipe.library.rigging.skeleton_data import JointData
+from pipe.library.rigging.skeleton.data import JointData
 from pipe.library.ui import QtCore, QtGui, QtWidgets
 
 from pipe.library.rigging.rig_type.guide_registry import REGISTRY
@@ -316,7 +316,7 @@ class JointWidget(QtWidgets.QWidget):
         self.expand_button.clicked.connect(self.toggle_vertex_panel)
         self.name_field.textChanged.connect(self.update_joint_name)
         self.name_field.editingFinished.connect(self.finalize_joint_name)
-        self.set_button.clicked.connect(self.set_vertices)
+        self.set_button.clicked.connect(self.set_position)
         self.delete_button.clicked.connect(self.request_delete)
 
         self.update_display()
@@ -418,43 +418,16 @@ class JointWidget(QtWidgets.QWidget):
         self.place_preview(position)
         self.update_display()
 
-    def set_vertices(self):
-        target_mesh = self.main_window.skeleton.mesh
+    def set_position(self):
+        selected_objects = cmds.ls(selection=True, flatten=True) or []
 
-        if not target_mesh:
-            cmds.warning(
-                "No target mesh set. Set a target mesh before assigning vertices."
-            )
+        if not selected_objects:
+            cmds.warning("No object was selected. Please make a selection before hitting Set.")
             return
 
-        selected_vertices = cmds.ls(selection=True, flatten=True) or []
-        selected_vertices = [
-            vertex for vertex in selected_vertices
-            if ".vtx[" in vertex
-        ]
+        position = get_centroid(selected_objects)
 
-        if not selected_vertices:
-            cmds.warning("No vertices selected. Please select mesh vertices.")
-            return
-
-        vertex_ids = []
-
-        for vertex in selected_vertices:
-            vertex_mesh, vertex_id = vertex.split(".vtx[")
-
-            # Vertex IDs only index the target mesh, so foreign ones are garbage.
-            if vertex_mesh != target_mesh:
-                cmds.warning(
-                    f"Vertices must come from the target mesh '{target_mesh}'. "
-                    f"Found '{vertex_mesh}'."
-                )
-                return
-            
-            vertex_ids.append(int(vertex_id.rstrip("]")))
-
-        position = get_centroid([f"{target_mesh}.vtx[{index}]" for index in vertex_ids])
-
-        # Only the centroid is kept; the vertices just pick the spot.
+        # Only the centroid is kept; the selection just picks the spot.
         self.joint_data.set_position(position)
         self.place_preview(position)
         self.update_display()

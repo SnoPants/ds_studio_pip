@@ -7,31 +7,33 @@ See [ROADMAP.md](./ROADMAP.md) for current scope, implementation status, and the
 
 `skeleton_mapper` is a Maya tool for defining a reusable relationship between mesh vertices and skeleton joints. Artists will be able to organize joints into regions, assign vertices to each joint, validate the mapping, save or load it as JSON, and build a joint hierarchy from the stored data.
 
-The package should live inside the existing pipeline repo and remain self-contained until a component proves useful enough to promote into a shared library. The data model was the first component to meet that bar: it is Maya-free and Qt-free, describes a skeleton rather than a UI, and is needed by the builder. It now lives at `pipe/library/rigging/skeleton_data.py`, so `rigging/` never has to import from `tools/`.
+The package should live inside the existing pipeline repo and remain self-contained until a component proves useful enough to promote into a shared library. The data model was the first component to meet that bar: it is Maya-free and Qt-free, describes a skeleton rather than a UI, and is needed by the builder. It now lives at `pipe/library/rigging/skeleton/data.py`, so `rigging/` never has to import from `tools/`.
 
 ## Hierarchy navigation
 
 Click a joint's arrow to expand or collapse it normally. Hold **Shift** while clicking the arrow to expand or collapse that joint and all its descendants, leaving unrelated branches unchanged. **Expand All** still opens the entire hierarchy. These controls only change the tree display, not joint parent relationships.
 
-## Proposed structure
+## Current structure
 
 ```text
-skeleton_mapper/
-├── __init__.py
-├── ui.py
-├── maya_utils.py
-├── validator.py
-├── io_utils.py
-└── README.md
+tools/skeleton_mapper/
+├── skeleton_mapper_ui.py
+├── skeleton_region.py
+├── ui/
+│   ├── skeleton_mapper.ui
+│   └── mirror_settings.ui
+├── README.md
+└── ROADMAP.md
 ```
 
 The data model and the builder live outside the tool, in the rigging library, so
 that non-UI callers can build a skeleton without importing `tools/`:
 
 ```text
-pipe/library/rigging/
-├── skeleton_data.py   # promoted out of skeleton_mapper/
-└── skeleton_builder.py   # not yet written
+pipe/library/rigging/skeleton/
+├── data.py
+├── builder.py
+└── mirror.py
 ```
 
 ## Module responsibilities
@@ -43,7 +45,7 @@ pipe/library/rigging/
 - Collect user intent and delegate work to the other modules.
 - Avoid embedding Maya scene operations, JSON handling, or skeleton-building logic.
 
-### `skeleton_data.py` (in `pipe/library/rigging/`)
+### `data.py` (in `pipe/library/rigging/skeleton/`)
 
 - Define the tool's Maya-independent data model, such as `MappingData`, `RegionData`, and `JointData`.
 - Store mesh identity once on `SkeletonData`, plus regions, joint names, parent relationships, and vertex IDs.
@@ -64,9 +66,9 @@ pipe/library/rigging/
 - Query vertex positions and calculate placement points, such as an average center.
 - Isolate Maya selection and scene-query behavior from the rest of the tool.
 
-### `skeleton_builder.py` (in `pipe/library/rigging/`)
+### `builder.py` (in `pipe/library/rigging/skeleton/`)
 
-Lives beside `skeleton_data.py` rather than in `rig_type/builders/`. The builders in
+Lives beside `data.py` rather than in `rig_type/builders/`. The builders in
 that folder take joints as input and produce rig machinery; this one takes mapping
 data and produces the joints they consume, and it belongs to no single rig type.
 
@@ -93,23 +95,6 @@ data and produces the joints they consume, and it belongs to no single rig type.
 - Handle schema-version checks and future migrations.
 - Keep file-dialog UI outside this module; accept explicit paths where possible.
 - Produce actionable errors for missing, malformed, or incompatible files.
-
-## Mock-up code cross-reference
-
-The current UI mock-up is [`skeleton_mapper_example.py`](./skeleton_mapper_example.py). The references below point to the code that already demonstrates a responsibility or marks its intended integration point. Line numbers describe the current saved version and may move as the example is edited.
-
-| Planned area | Where to look in the mock-up | Current status |
-| --- | --- | --- |
-| `ui.py` | [`JointRowWidget`, lines 11–520](./skeleton_mapper_example.py#L11-L520); [`RegionWidget`, lines 523–999](./skeleton_mapper_example.py#L523-L999); 
-[`HierarchyTree`, lines 1004–1057](./skeleton_mapper_example.py#L1004-L1057); [`JointPlacementMapper`, lines 1065–2266](./skeleton_mapper_example.py#L1065-L2266) | Implemented as the main substance of the mock-up. These classes would move into `ui.py`. |
-| `model.py` | Temporary joint state at [lines 21–44](./skeleton_mapper_example.py#L21-L44); rename/model note at [lines 373–404](./skeleton_mapper_example.py#L373-L404); region and joint model hooks at [lines 773–892](./skeleton_mapper_example.py#L773-L892); temporary `parent_map` at [lines 1094–1113](./skeleton_mapper_example.py#L1094-L1113); assembled mapping data at [lines 2008–2071](./skeleton_mapper_example.py#L2008-L2071) | No separate model exists yet. Widgets currently own `joint_name`, `vertex_ids`, region lists, and hierarchy data. |
-| `maya_utils.py` | Set selected vertices at [lines 406–466](./skeleton_mapper_example.py#L406-L466); reselect vertices at [lines 469–498](./skeleton_mapper_example.py#L469-L498); target-mesh selection at [lines 1477–1510](./skeleton_mapper_example.py#L1477-L1510); placement-center example at [lines 2220–2230](./skeleton_mapper_example.py#L2220-L2230) | Only comments, example calls, and temporary mock data exist. There are no working Maya queries yet. |
-| `builder.py` | Build button creation/connections at [lines 1404–1421](./skeleton_mapper_example.py#L1404-L1421) and [lines 1472–1473](./skeleton_mapper_example.py#L1472-L1473); recommended build flow at [lines 2193–2265](./skeleton_mapper_example.py#L2193-L2265) | Not implemented. The callback gathers and validates data, then prints a TODO instead of creating Maya joints. |
-| `validator.py` | Validation integration point at [lines 2156–2190](./skeleton_mapper_example.py#L2156-L2190); validation call before building at [lines 2250–2258](./skeleton_mapper_example.py#L2250-L2258) | No standalone validator exists. The current method documents the intended checks and is a placeholder. |
-| `io_utils.py` | Save integration point at [lines 2075–2112](./skeleton_mapper_example.py#L2075-L2112); load integration point at [lines 2119–2153](./skeleton_mapper_example.py#L2119-L2153) | Not implemented. The save/load methods contain the proposed workflow and TODO output only. |
-| Package launcher | Maya-safe launch notes at [lines 2274–2292](./skeleton_mapper_example.py#L2274-L2292) | A mock-up launch pattern is present, but it has not yet been exposed through `skeleton_mapper/__init__.py`. |
-
-Two ordering concepts are intentionally separate in the mock-up: joint list reordering is handled at [lines 937–999](./skeleton_mapper_example.py#L937-L999), while hierarchy drag-and-drop and parent-map updates are handled at [lines 1004–1057](./skeleton_mapper_example.py#L1004-L1057) and [lines 1762–1929](./skeleton_mapper_example.py#L1762-L1929). The former is visual organization; the latter represents actual parent relationships for the eventual builder.
 
 ## Intended data flow
 
@@ -181,11 +166,11 @@ Auto-generated names (`Region_N`) are chosen by scanning existing names rather t
 
 `SkeletonData.mesh` is the single target. `JointData` does **not** carry its own mesh.
 
-Joints are placed by world-space `position`, not by stored vertex IDs. **Set** still uses vertices: it takes the selected target-mesh vertices, places the preview joint at their centroid, and stores only that centroid. Moving the preview in the viewport or typing in the X/Y/Z fields updates `position`, and the build places every joint exactly where its preview sits (`build_skeleton` reads the preview positions before building).
+Joints are placed by world-space `position`, not by stored vertex IDs. **Set** works on any selection: mesh components (vertices, edges, faces) average their unique vertices, and objects use their own position. It places the preview joint at that centroid and stores only the position. Moving the preview in the viewport or typing in the X/Y/Z fields updates `position`, and the build places every joint exactly where its preview sits (`build_skeleton` reads the preview positions before building).
 
 The build also reads each preview's world rotation into `rotation` (XYZ degrees, from the aim constraint or a manual rotate) and bakes it into the joint's `jointOrient`, leaving `rotate` at zero. A joint with no `rotation` is oriented to world.
 
-Vertex IDs are no longer kept because a vertex index is meaningless without its mesh and goes stale the moment the user moves the joint by hand. `set_vertices` still refuses vertices that are not on the target mesh, and refuses entirely when no target is set. `from_dict()` ignores a legacy `vertex_ids` key, so older files still load (without placement).
+Vertex IDs are no longer kept because a vertex index is meaningless without its mesh and goes stale the moment the user moves the joint by hand. `from_dict()` ignores a legacy `vertex_ids` key, so older files still load (without placement).
 
 The consequence to accept is that one mapping covers one mesh. Multi-mesh characters need either a merged mesh or one mapping per mesh — and the latter splits the hierarchy, since parenting spans the whole skeleton. If that becomes a real constraint, the fix is per-joint mesh plus a derived `SkeletonData.meshes()` accessor, not a second stored field.
 
@@ -265,13 +250,13 @@ Bumping to `schema_version` 2 covers both additions. Version 1 files can be migr
 
 ## Development phases
 
-1. **UI scaffold** — Build region and joint rows, reordering, renaming, deletion, and hierarchy display using temporary in-memory data. Mostly represented by [lines 11–1929](./skeleton_mapper_example.py#L11-L1929).
-2. **Data model** — Introduce model classes and make widgets read from and update those objects instead of owning authoritative data. Planned hooks appear at [lines 21–44](./skeleton_mapper_example.py#L21-L44), [lines 773–892](./skeleton_mapper_example.py#L773-L892), and [lines 2008–2071](./skeleton_mapper_example.py#L2008-L2071), but the model does not yet exist.
-3. **Maya selection tools** — Connect mesh selection, vertex capture, selection restoration, and placement previews. Placeholder integration points are at [lines 406–498](./skeleton_mapper_example.py#L406-L498) and [lines 1477–1510](./skeleton_mapper_example.py#L1477-L1510).
-4. **Persistence** — Add versioned JSON save/load with round-trip tests. Planned only at [lines 2075–2153](./skeleton_mapper_example.py#L2075-L2153).
-5. **Validation** — Add structured preflight checks and clear UI feedback. Planned only at [lines 2156–2190](./skeleton_mapper_example.py#L2156-L2190).
-6. **Skeleton build** — Create positioned and parented joints, then add orientation and naming options as requirements settle. Planned only at [lines 2193–2265](./skeleton_mapper_example.py#L2193-L2265).
-7. **Pipeline hardening** — Add tests, logging, reload-safe launch behavior, documentation, and version migration support. Maya-safe launch guidance appears at [lines 2274–2292](./skeleton_mapper_example.py#L2274-L2292); the remaining hardening work is not represented in the mock-up.
+1. **UI scaffold** — Build region and joint rows, reordering, renaming, deletion, and hierarchy display using temporary in-memory data.
+2. **Data model** — Introduce model classes and make widgets read from and update those objects instead of owning authoritative data.
+3. **Maya selection tools** — Connect mesh selection, vertex capture, selection restoration, and placement previews.
+4. **Persistence** — Add versioned JSON save/load with round-trip tests.
+5. **Validation** — Add structured preflight checks and clear UI feedback.
+6. **Skeleton build** — Create positioned and parented joints, then add orientation and naming options as requirements settle.
+7. **Pipeline hardening** — Add tests, logging, reload-safe launch behavior, documentation, and version migration support.
 
 > **Blocking gap in phase 2.** `JointData.parent` is never populated. `JointWidget` always creates top-level tree items, and the hierarchy tree's `InternalMove` drag-and-drop has no `dropEvent` handler syncing drops back to the model — that exists only in the mock-up. Until drops write `parent`, a build produces unparented joints, and orientation cannot be derived from child direction. This blocks phase 6 and should be closed in phase 2.
 

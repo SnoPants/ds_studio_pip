@@ -1,7 +1,7 @@
 import maya.cmds as cmds
 
-from pipe.library.rigging.ds_skeleton import Skeleton
-from pipe.library.rigging.skeleton_data import SkeletonData
+from pipe.library.rigging.skeleton.builder import SkeletonBuilder
+from pipe.library.rigging.skeleton.data import SkeletonData
 from pipe.library.tools.skeleton_mapper.skeleton_region import RegionWidget
 from maya.api import OpenMaya as om
 from pipe.library.utilities.ds_maya_utils import create_preview_joint_link, create_preview_aimconstraint, create_preview_orientconstraint, set_preview_aimconstraint_up_vector, chain_normal, node_uuid, node_path, world_rotation
@@ -523,7 +523,7 @@ class SkeletonMapperUI(MayaUI):
                 joint_widget.joint_data.set_position(cmds.xform(path, query=True, worldSpace=True, translation=True))
                 joint_widget.joint_data.set_rotation(world_rotation(path))
 
-        skel = Skeleton(self.skeleton.mesh)
+        skel = SkeletonBuilder(self.skeleton.mesh)
         built = skel.build_skeleton(self.skeleton)
         print(f"Built joints. {built}" )
 

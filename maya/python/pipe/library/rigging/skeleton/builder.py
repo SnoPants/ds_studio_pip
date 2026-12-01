@@ -4,9 +4,7 @@ import os
 from pipe.library.utilities.validate import ds_validate
 from pipe.library.utilities.ds_maya_utils import create_joint, node_path
 
-print("From rigging module - ds_skeleton.py loaded")
-
-class Skeleton:
+class SkeletonBuilder:
     def __init__(self, name, description=None):
         self.skeleton_name = name
         self.hierarchy = description if description else {}

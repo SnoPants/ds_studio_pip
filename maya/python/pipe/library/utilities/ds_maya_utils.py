@@ -98,11 +98,25 @@ def get_nurbs_points(nurbs):
     return
 
 ### Function to calculate the centroid of a set of nodes ###
+def to_vertices(node_array):
+    """Swap mesh components (edges, faces) for their unique vertices; leave everything else as-is."""
+    vertices, others = [], []
+    for node in node_array:
+        converted = cmds.polyListComponentConversion(node, toVertex=True) if "." in node else None
+        if converted:
+            vertices += converted
+        else:
+            others.append(node)
+    if vertices:  # cmds.ls([]) would list the whole scene
+        vertices = list(dict.fromkeys(cmds.ls(vertices, flatten=True)))
+    return vertices + others
+
 def get_centroid(node_array):
     if not node_array:
         cmds.warning("No nodes were provided.")
         return None
     
+    node_array = to_vertices(node_array)
     posX, posY, posZ = 0, 0, 0  # Initialize positions
 
     for node in node_array:

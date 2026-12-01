@@ -139,6 +139,7 @@ class SkeletonData:
 
     def __init__(self, mesh=None):
         self.mesh = mesh
+        self.mirror_settings = dict(DEFAULT_MIRROR_SETTINGS)
         # Default on while the skeleton builder is being finished; rig
         # configuration is authored but not yet consumed by a builder.
         self.build_skeleton_only = True
